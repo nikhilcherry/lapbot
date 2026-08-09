@@ -13,6 +13,12 @@ from datetime import datetime, timezone
 
 import psutil
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
+
+session = requests.Session()
+retries = Retry(total=3, backoff_factor=1, status_forcelist=[500, 502, 503, 504])
+session.mount("https://", HTTPAdapter(max_retries=retries))
 
 # ---------- tiny .env loader (avoids needing python-dotenv) ----------
 def load_dotenv(path=".env"):
@@ -105,7 +111,7 @@ def compute_status() -> str:
 # ---------- supabase i/o ----------
 def push_status(status: str):
     body = {"id": 1, "status": status, "last_seen": datetime.now(timezone.utc).isoformat()}
-    r = requests.post(
+    r = session.post(
         f"{SUPABASE_URL}/rest/v1/{TABLE}",
         headers={**HEADERS, "Prefer": "resolution=merge-duplicates"},
         json=body,
@@ -114,7 +120,7 @@ def push_status(status: str):
     r.raise_for_status()
 
 def check_shutdown_flag() -> bool:
-    r = requests.get(
+    r = session.get(
         f"{SUPABASE_URL}/rest/v1/{TABLE}?id=eq.1&select=shutdown_requested",
         headers=HEADERS,
         timeout=10,
@@ -124,7 +130,7 @@ def check_shutdown_flag() -> bool:
     return bool(rows and rows[0].get("shutdown_requested"))
 
 def clear_shutdown_flag():
-    requests.patch(
+    session.patch(
         f"{SUPABASE_URL}/rest/v1/{TABLE}?id=eq.1",
         headers=HEADERS,
         json={"shutdown_requested": False},
