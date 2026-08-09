@@ -3,6 +3,15 @@
 Check your laptop's status and shut it down from Telegram. Laptop and phone
 never talk directly — both just read/write one Supabase table.
 
+**start.bat**
+Double-click it whenever you want the agent running. The pause at the end keeps the window open if it crashes, so you can see the error instead of it just vanishing.(Want it running automatically every time you log in (so you never have to remember)? Task Scheduler:
+
+1 Search "Task Scheduler" → Create Basic Task
+2 Trigger: When I log on
+3 Action: Start a program → Browse to start.bat
+4 Finish)
+
+
 ## 1. Supabase U5U3Kx_W/3vVfR3
 
 1. New project (or reuse one) → SQL Editor → paste and run `schema.sql`.
