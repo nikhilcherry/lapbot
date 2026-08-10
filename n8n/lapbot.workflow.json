@@ -1,0 +1,308 @@
+{
+  "name": "lapbot",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": ["message"],
+        "additionalFields": {}
+      },
+      "id": "a1000000-0000-4000-8000-000000000001",
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.1,
+      "position": [-620, 300],
+      "credentials": {
+        "telegramApi": { "id": "REPLACE_ME", "name": "lapbot telegram bot" }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "allowlist",
+              "operator": { "type": "string", "operation": "equals" },
+              "leftValue": "={{ String($json.message.from.id) }}",
+              "rightValue": "YOUR_CHAT_ID"
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-000000000002",
+      "name": "Is it me?",
+      "notes": "The only access control there is. Everyone else gets silence.",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [-400, 300]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "r-status",
+                    "operator": { "type": "string", "operation": "startsWith" },
+                    "leftValue": "={{ $json.message.text }}",
+                    "rightValue": "/status"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "status"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "r-shutdown",
+                    "operator": { "type": "string", "operation": "startsWith" },
+                    "leftValue": "={{ $json.message.text }}",
+                    "rightValue": "/shutdown"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "shutdown"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "r-cancel",
+                    "operator": { "type": "string", "operation": "startsWith" },
+                    "leftValue": "={{ $json.message.text }}",
+                    "rightValue": "/cancel"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "cancel"
+            }
+          ]
+        },
+        "options": { "fallbackOutput": "extra", "renameFallbackOutput": "help" }
+      },
+      "id": "a1000000-0000-4000-8000-000000000003",
+      "name": "Which command?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [-160, 300]
+    },
+    {
+      "parameters": {
+        "url": "https://YOUR-PROJECT.supabase.co/rest/v1/laptop_control",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "id", "value": "eq.1" },
+            {
+              "name": "select",
+              "value": "status,last_seen,hostname,battery_percent,on_battery"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-000000000004",
+      "name": "Read the row",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [120, 60],
+      "credentials": {
+        "httpHeaderAuth": { "id": "REPLACE_ME", "name": "Supabase service_role" }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// The agent can die without telling anyone — power cut, closed lid,\n// crashed process. A row that hasn't been touched in a while is the only\n// evidence, so treat a stale last_seen as \"offline\" rather than repeating\n// whatever it happened to say last.\nconst STALE_AFTER_SECONDS = 90;\n\nconst row = $input.first().json;\nif (!row || !row.last_seen) {\n  return [{ json: { reply: 'No status row yet — has the agent ever run?' } }];\n}\n\nconst ageSeconds = (Date.now() - new Date(row.last_seen).getTime()) / 1000;\n\nconst ago = (s) => {\n  if (s < 60) return `${Math.round(s)}s ago`;\n  if (s < 3600) return `${Math.round(s / 60)}m ago`;\n  if (s < 86400) return `${Math.round(s / 3600)}h ago`;\n  return `${Math.round(s / 86400)}d ago`;\n};\n\nconst where = row.hostname ? ` [${row.hostname}]` : '';\nconst reply =\n  ageSeconds > STALE_AFTER_SECONDS\n    ? `\\u26aa offline${where}\\nlast seen ${ago(ageSeconds)}\\nlast status: ${row.status}`\n    : `\\ud83d\\udfe2 ${row.status}${where}\\nupdated ${ago(ageSeconds)}`;\n\nreturn [{ json: { reply } }];"
+      },
+      "id": "a1000000-0000-4000-8000-000000000005",
+      "name": "Offline or not?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [340, 60]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Telegram Trigger').item.json.message.from.id }}",
+        "text": "={{ $json.reply }}",
+        "additionalFields": { "appendAttribution": false }
+      },
+      "id": "a1000000-0000-4000-8000-000000000006",
+      "name": "Reply with status",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [560, 60],
+      "credentials": {
+        "telegramApi": { "id": "REPLACE_ME", "name": "lapbot telegram bot" }
+      }
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "https://YOUR-PROJECT.supabase.co/rest/v1/laptop_control",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [{ "name": "id", "value": "eq.1" }]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "Prefer", "value": "return=minimal" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"shutdown_requested\": true}",
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-000000000007",
+      "name": "Raise the flag",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [120, 260],
+      "credentials": {
+        "httpHeaderAuth": { "id": "REPLACE_ME", "name": "Supabase service_role" }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Telegram Trigger').item.json.message.from.id }}",
+        "text": "🔌 Shutdown queued. The laptop powers off in ~30s — send /cancel if that was a mistake.",
+        "additionalFields": { "appendAttribution": false }
+      },
+      "id": "a1000000-0000-4000-8000-000000000008",
+      "name": "Confirm shutdown",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [340, 260],
+      "credentials": {
+        "telegramApi": { "id": "REPLACE_ME", "name": "lapbot telegram bot" }
+      }
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "https://YOUR-PROJECT.supabase.co/rest/v1/laptop_control",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [{ "name": "id", "value": "eq.1" }]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "Prefer", "value": "return=minimal" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"shutdown_requested\": false}",
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-000000000009",
+      "name": "Lower the flag",
+      "notes": "Clearing the flag mid-countdown is what the agent watches for.",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [120, 460],
+      "credentials": {
+        "httpHeaderAuth": { "id": "REPLACE_ME", "name": "Supabase service_role" }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Telegram Trigger').item.json.message.from.id }}",
+        "text": "✋ Cancelled. If the countdown had already finished, this arrived too late.",
+        "additionalFields": { "appendAttribution": false }
+      },
+      "id": "a1000000-0000-4000-8000-00000000000a",
+      "name": "Confirm cancel",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [340, 460],
+      "credentials": {
+        "telegramApi": { "id": "REPLACE_ME", "name": "lapbot telegram bot" }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Telegram Trigger').item.json.message.from.id }}",
+        "text": "Commands:\n/status — what the laptop is doing\n/shutdown — power it off (30s grace)\n/cancel — call off a pending shutdown",
+        "additionalFields": { "appendAttribution": false }
+      },
+      "id": "a1000000-0000-4000-8000-00000000000b",
+      "name": "Help",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [120, 660],
+      "credentials": {
+        "telegramApi": { "id": "REPLACE_ME", "name": "lapbot telegram bot" }
+      }
+    }
+  ],
+  "connections": {
+    "Telegram Trigger": {
+      "main": [[{ "node": "Is it me?", "type": "main", "index": 0 }]]
+    },
+    "Is it me?": {
+      "main": [[{ "node": "Which command?", "type": "main", "index": 0 }], []]
+    },
+    "Which command?": {
+      "main": [
+        [{ "node": "Read the row", "type": "main", "index": 0 }],
+        [{ "node": "Raise the flag", "type": "main", "index": 0 }],
+        [{ "node": "Lower the flag", "type": "main", "index": 0 }],
+        [{ "node": "Help", "type": "main", "index": 0 }]
+      ]
+    },
+    "Read the row": {
+      "main": [[{ "node": "Offline or not?", "type": "main", "index": 0 }]]
+    },
+    "Offline or not?": {
+      "main": [[{ "node": "Reply with status", "type": "main", "index": 0 }]]
+    },
+    "Raise the flag": {
+      "main": [[{ "node": "Confirm shutdown", "type": "main", "index": 0 }]]
+    },
+    "Lower the flag": {
+      "main": [[{ "node": "Confirm cancel", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "pinData": {}
+}
