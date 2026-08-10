@@ -1,0 +1,27 @@
+[Unit]
+Description=lapbot laptop status agent
+# Don't bother starting until there is a network to push to.
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# install-linux.sh rewrites these two to wherever you cloned it.
+WorkingDirectory=%h/lapbot
+ExecStart=%h/lapbot/.venv/bin/python -m lapbot
+
+Restart=on-failure
+RestartSec=10
+
+# The agent traps SIGTERM, posts one last "offline" status and exits, so
+# /status doesn't sit on a stale "active" after you stop the service.
+KillSignal=SIGTERM
+TimeoutStopSec=20
+
+# Unbuffered, otherwise journalctl shows nothing until the buffer fills.
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+# A *user* service, so it runs as you and can see your graphical session —
+# which is the whole point, since that is where idle time lives.
+WantedBy=default.target
