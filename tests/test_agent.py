@@ -57,6 +57,27 @@ def test_countdown_powers_off_once_the_grace_period_expires(cfg):
     assert store.cleared == 1
 
 
+def test_a_failed_status_push_cannot_call_off_a_committed_shutdown(cfg):
+    """Once the flag is cleared, the shutdown has already happened as far as
+    the rest of the system is concerned.
+
+    Posting the final status is a courtesy to whoever sends /status next. It is
+    also a network call, and it sat between clearing the flag and pulling the
+    plug: if it raised, the loop swallowed the error and the *next* tick read
+    the flag it had itself just cleared, saw false, and took that for a cancel.
+    The laptop stayed on after an acknowledged /shutdown, and the log blamed a
+    cancel nobody sent.
+    """
+    agent, platform, store, clock = build_agent(cfg, requested=True)
+    agent.tick()
+    clock.advance(cfg.shutdown_grace)
+    store.fail_next = True
+
+    assert agent.tick() is False
+    assert platform.shutdown_calls == 1, "a failed status post stopped the shutdown"
+    assert store.cleared == 1
+
+
 def test_clearing_the_flag_mid_countdown_cancels_the_shutdown(cfg):
     agent, platform, store, clock = build_agent(cfg, requested=True)
     agent.tick()

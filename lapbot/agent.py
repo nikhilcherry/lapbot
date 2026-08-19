@@ -76,7 +76,20 @@ class Agent:
             # Clear the flag *before* powering off, so the machine doesn't
             # come back up, read a stale true and immediately die again.
             self._store.clear_shutdown()
-            self._push(status, "shutting down")
+            # From here the shutdown is committed: the flag that would ask for
+            # it again is gone. The final status is a courtesy to whoever sends
+            # /status next, so a network wobble must not be able to call it off
+            # -- the next tick would read the just-cleared flag and mistake it
+            # for a cancel, leaving the laptop up after an acknowledged
+            # /shutdown.
+            try:
+                self._push(status, "shutting down")
+            except Exception as exc:  # noqa: BLE001 - courtesy, not a gate
+                log.warning(
+                    "could not post the final status (%s: %s); powering off anyway",
+                    type(exc).__name__,
+                    exc,
+                )
             log.warning("powering off now")
             self._platform.shutdown()
             return False
